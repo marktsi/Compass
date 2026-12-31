@@ -1282,10 +1282,10 @@ function sayText(s){
 }
 /*@@TALK*/
 const TALK = [
-  { tab:'Time & Recovery', text:"Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of six minutes.",
-    say:"Compass. Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of six minutes." },
+  { tab:'Time & Recovery', text:"Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with one minute recovery.",
+    say:"Compass. Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with one minute recovery." },
   { tab:'Objective', text:"Develop body and ball control and management of spaces." },
-  { tab:'Organisation', text:"3v3 to 5v5 with four goals, one on each side of the field. One team scores left and right, in the big goals with goalkeepers. The other team scores top and bottom, in the small goals. No defenders are allowed in the boxes in front of the small goals. You can also set up with four mini goals, target players or end zones." },
+  { tab:'Organisation', text:"35 × 55 to 45 × 65 yard field. 3v3 to 5v5 with four goals, one on each side of the field. One team scores left and right, in the big goals with goalkeepers. The other team scores top and bottom, in the small goals. No defenders are allowed in the boxes in front of the small goals. You can also set up with four mini goals, target players or end zones." },
   { tab:'Progressions', text:"Swap the teams' directions. Set a minimum or maximum number of touches. Every player touches the ball before a goal." }
 ];
 
@@ -1297,7 +1297,13 @@ const TALK = [
 //    on by itself at reading speed while Auto plays; the tabs jump to any part. TALK is set per game. ──
 const TK = { i:0, done:false, next:0 };
 const readTime = s=>s.split(/\s+/).length/2.6 + 1.8;                       // seconds a coach needs to read a part
+// room for the longest part, so the buttons don't move when the text changes
+function fitTalk(){
+  const el=document.getElementById('desc'), keep=el.textContent; let h=0; el.style.minHeight='0';
+  TALK.forEach(p=>{ el.textContent=p.text; h=Math.max(h, el.offsetHeight||0); }); el.textContent=keep; el.style.minHeight = h ? h+'px' : '';
+}
 function showTalk(){
+  if(!TK.fit){ TK.fit=true; fitTalk(); if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitTalk); }
   document.getElementById('desc').textContent = TALK[TK.i].text;
   TALK.forEach((p,i)=>{ const b=document.getElementById('tk'+i); b.classList.toggle('active', i===TK.i); b.setAttribute('aria-pressed', i===TK.i); });
 }
