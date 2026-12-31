@@ -384,9 +384,11 @@ function fkF(f){
 // ── Receiving: body already open, the back foot (away from the passer) goes out to meet the ball
 //    and cushions it back to rest in front of the body. v = seconds from the ball's arrival. ──
 const CUSH = .3;
+// DRILL.fluid: a snappier first touch and a quicker swing, so the pass follows straight from the touch
+const cushT = ()=>DRILL.fluid ? .2 : CUSH, swing = ()=>DRILL.fluid ? 1.6 : 1;
 function recvQ(P, v){
   const i=P.foot, s=i?1:-1, W0=STY.att.W;
-  const ft=spline([[-.5, s*W0,0,.02],[-.1,...P.m2B],[0,...P.mB],[CUSH,...P.rB],[.62, s*W0,0,.02]], v);
+  const ft=spline([[-.5, s*W0,0,.02],[-.1,...P.m2B],[0,...P.mB],[P.cush||CUSH,...P.rB],[.62, s*W0,0,.02]], v);
   const other=[-s*W0, 0, .02];
   const neck=v<.45 ? .52 : mix(.52,.25,sstep(.45,.7,v));
   const q=Q(0, .2, -s*.03, [0,0,0],[0,0,0], [.3,.4,.7],[.3,.4,.7], 0, 0, neck);
@@ -457,17 +459,18 @@ function planPass(idx, noWait, ov){
   const A = ov ? ov.A : S0.p, rest=R.p, dirIn=unit([rest[0]-A[0], rest[1]-A[1]]);
   const meet = R.ot ? rest : [rest[0]-dirIn[0]*.12, rest[1]-dirIn[1]*.12];
   const yawK = ov ? ov.yawK : S0.yawK, kickPos = ov ? ov.B : S0.at;
-  let tSet = ov ? ov.tSet : S0.ot ? OT_K-K.STRIKE : DRILL.quick ? .05 + .22*Math.abs(wrap(S0.yawK-S0.yawH)) : .15 + .35*Math.abs(wrap(S0.yawK-S0.yawH));   // DRILL.quick: less time on the ball
+  let tSet = ov ? ov.tSet : S0.ot ? OT_K-K.STRIKE : DRILL.quick || DRILL.fluid ? (DRILL.fluid ? .02 : .05) + (DRILL.fluid ? .15 : .22)*Math.abs(wrap(S0.yawK-S0.yawH)) : .15 + .35*Math.abs(wrap(S0.yawK-S0.yawH));   // DRILL.quick: less time on the ball
   const rFrom=W(prev.pl[r]), rTo=W(ph.pl[r]), durR=moveDur(dist(rFrom,rTo), DRILL.roles[r]);
   const ballDur=Math.max(.5, dist(A,meet)/ballSpeed(dist(A,meet)));
-  let tKick=tSet+(ov ? K.STRIKE/ov.ks : K.STRIKE), tArr=tKick+ballDur;
+  const ks = ov ? ov.ks : S0.ot ? 1 : swing(), cu=cushT();
+  let tKick=tSet+K.STRIKE/ks, tArr=tKick+ballDur;
   if(!noWait && !ov && !S0.ot && !ph.intercept && tArr<durR+.35){ const d=durR+.35-tArr; tSet+=d; tKick+=d; tArr+=d; }   // receiver is set before the ball arrives
   const yawR=R.yawH;
   // Receive with the back foot: the one away from the passer
   const inB=bodyOf(rTo, yawR, A), foot=inB[0]>0 ? 0 : 1, sf=foot?1:-1;
   const bB=w=>bodyOf(rTo, yawR, w);
   const mB=bB(meet), rB=bB(rest), m2=bB([meet[0]-dirIn[0]*.08, meet[1]-dirIn[1]*.08]);
-  return { p, r, A, meet, rest, yawK, yawR, kickPos, tSet, tKick, tArr, tRest: R.ot ? tArr : tArr+CUSH, foot,
+  return { p, r, A, meet, rest, yawK, yawR, kickPos, tSet, tKick, tArr, tRest: R.ot ? tArr : tArr+cu, cush:cu, ks, foot,
            kfoot: ov ? ov.foot : S0.foot, ot:R.ot, inc:null, onMove:!!ov,
            mB:[mB[0]+sf*.16, .04, mB[1]-.07], rB:[rB[0]+sf*.16, .02, rB[1]-.07], m2B:[m2[0]+sf*.16, .06, m2[1]-.07] };   // inside of the foot against the ball
 }
@@ -485,7 +488,7 @@ function planShot(idx, ov){
   const ph=PH[idx], p=ph.passer, tgt=W(ph.shot), S0=restSpot(pv(idx)), set=S0.ot || (DRILL.setUp && PH[pv(idx)].dribble);
   if(ov){                                                                     // ph.onMove on a shot: struck in stride
     const tKick=ov.tSet+K.STRIKE/ov.ks, tArr=tKick+Math.max(.25, dist(ov.A,tgt)/12), u=unit([tgt[0]-ov.A[0], tgt[1]-ov.A[1]]);
-    return { p, r:-1, A:ov.A, meet:tgt, rest:[tgt[0]+u[0]*.45, tgt[1]+u[1]*.45], yawK:ov.yawK, yawR:ov.yawK, kickPos:ov.B,
+    return { p, r:-1, A:ov.A, meet:tgt, rest:ph.save ? tgt.slice() : [tgt[0]+u[0]*.45, tgt[1]+u[1]*.45], yawK:ov.yawK, yawR:ov.yawK, kickPos:ov.B,
              tSet:ov.tSet, tKick, tArr, tRest:tArr+CUSH, foot:ov.foot, kfoot:ov.foot, ot:false, inc:null, shot:true, onMove:true,
              mB:[0,0,0], rB:[0,0,0], m2B:[0,0,0], gk:keeperFor(tgt, idx) };
   }
@@ -494,7 +497,7 @@ function planShot(idx, ov){
   const foot = set ? S0.foot : 1, yawK = set ? S0.yawK : yaw+OFF, s=Math.sin(yawK), c=Math.cos(yawK);
   const kb=[foot ? K.KB[0] : -K.KB[0], K.KB[1]], kickPos = set ? S0.at : [A[0]-(c*kb[0]+s*kb[1]), A[1]-(-s*kb[0]+c*kb[1])];
   const tSet = S0.ot ? OT_K-K.STRIKE : set ? .15 : .3, tKick=tSet+K.STRIKE, tArr=tKick+Math.max(.25, dist(A,tgt)/12);
-  const u=unit([tgt[0]-A[0], tgt[1]-A[1]]), rest=[tgt[0]+u[0]*.45, tgt[1]+u[1]*.45];
+  const u=unit([tgt[0]-A[0], tgt[1]-A[1]]), rest=ph.save ? tgt.slice() : [tgt[0]+u[0]*.45, tgt[1]+u[1]*.45];   // ph.save: the keeper stops it there
   return { p, r:-1, A, meet:tgt, rest, yawK, yawR:yaw, kickPos, tSet, tKick, tArr, tRest:tArr+CUSH, foot, kfoot:foot,
            ot:false, inc:null, shot:true, mB:[0,0,0], rB:[0,0,0], m2B:[0,0,0], gk:keeperFor(tgt, idx) };
 }
@@ -540,8 +543,8 @@ function omTouches(i, st, mv, t0, tK, b0, A, lead){
   const lp = lead && lead.t<tK-.3 ? pos(lead.t) : null, lu = lp && (fwd(lead.t)||[0,1]);
   // roll (DRILL.rollOn): still rolling and the strike comes before the next touch — it rolls straight on to the strike
   const roll = !lp && lead && DRILL.rollOn;
-  const T = lp ? [{ t:0, p:b0 }, { t:lead.t, p:[lp[0]+lu[0]*.32, lp[1]+lu[1]*.32] }] : roll ? [{ t:0, p:b0 }] : [{ t:t0, p:b0 }, { t:t0+.18, p:b0 }];
-  const tS = roll ? tK : T[1].t;
+  const T = lp ? [{ t:0, p:b0 }, { t:lead.t, p:[lp[0]+lu[0]*.32, lp[1]+lu[1]*.32] }] : roll || DRILL.fluid && PH[SC.idx-1] && PH[SC.idx-1].inStride ? [{ t:0, p:b0 }] : [{ t:t0, p:b0 }, { t:t0+.18, p:b0 }];
+  const tS = roll ? tK : T[1] ? T[1].t : 0;
   let acc=0, q=pos(tS), lastU=fwd(tS+.12)||[0,1];
   for(let t=tS+.02; t<tK-.45; t+=.02){
     const p=pos(t); acc+=dist(p,q); q=p;
@@ -553,9 +556,11 @@ function omTouches(i, st, mv, t0, tK, b0, A, lead){
 // inc: a first-time pass started while the previous ball is still rolling in — until the strike the
 // ball carries on along that pass, arriving exactly as it's struck.
 function ballAt(P, tt){
-  if(tt<P.tKick) return P.drib ? dribAt(P.drib, tt) : P.inc ?ballAt(P.inc.P, tt+P.inc.d) : P.A;
+  if(DRILL.fluid && P.inc && !P.drib && tt<P.tKick){                        // a ball met on the run, struck first time: it bends onto the strike spot
+    const q=ballAt(P.inc.P, tt+P.inc.d), e=P.inc.P.rest, k=sstep(0, P.tKick, tt); return [q[0]+(P.A[0]-e[0])*k, q[1]+(P.A[1]-e[1])*k]; }
+  if(tt<P.tKick) return P.drib ? dribAt(P.drib, tt) : P.inc ?ballAt(P.inc.P, tt+P.inc.d) : P.b0 ? lerp2(P.b0, P.A, sstep(0, Math.min(.3, P.tKick-.02), tt)) : P.A;   // P.b0 (fluid): a ball met on the run is nudged onto the kicking spot
   if(tt<P.tArr){ const x=(tt-P.tKick)/(P.tArr-P.tKick); return lerp2(P.A, P.meet, P.ot ? 1-Math.pow(1-x,1.5) : x*(1.3-.3*x)); }   // slows as it rolls
-  if(tt<P.tRest){ const x=(tt-P.tArr)/CUSH; return lerp2(P.meet, P.rest, 1-(1-x)*(1-x)); }         // cushioned
+  if(tt<P.tRest){ const x=(tt-P.tArr)/(P.cush||CUSH); return lerp2(P.meet, P.rest, 1-(1-x)*(1-x)); }         // cushioned
   return P.rest;
 }
 
@@ -593,6 +598,54 @@ function posAt(start, moves, tt){
 }
 const CLR = .6;   // nobody's body within 0.6 m of the rolling ball (except passer at the kick and receiver)
 
+// DRILL.fluid: two runs in a row, roughly the same way, flow into each other instead of stopping between
+function joinRuns(mv, st){
+  for(let k=0;k+1<mv.length;k++){
+    const a=mv[k], b=mv[k+1], e=a.t0+a.dur;
+    if(a.c || b.c || a.hv || b.hv || a.om || b.om || b.t0-e>.35 || b.t0-e<-.01) continue;
+    const d1=dist(a.from,a.to), d2=dist(b.from,b.to); if(d1<.3 || d2<.3) continue;
+    const cs=((a.to[0]-a.from[0])*(b.to[0]-b.from[0])+(a.to[1]-a.from[1])*(b.to[1]-b.from[1]))/(d1*d2); if(cs<.2) continue;
+    if(a.t0<0){                                                               // already running: carry on from here at this speed
+      const p=posAt(st, mv, 0), left=dist(p,a.to); if(e<.35 || left<.3) continue;
+      const v0=Math.min(speedToward(p, mv, a.to), 2.6*left/e), v1=Math.min(2.2*cs, 1.5*left/e, 1.5*d2/b.dur);
+      mv[k]={ from:p, to:a.to, t0:0, dur:e, hv:[v0, v1] }; b.hv=[v1, 0]; b.t0=e;
+    } else { const v1=Math.min(2.2*cs, 1.5*d1/a.dur, 1.5*d2/b.dur); a.hv=[0, v1]; b.hv=[v1, 0]; b.t0=e; }
+  }
+}
+// DRILL.fluid: small live adjustments on top of the planned runs. The nearest opponent closes down whoever
+// has (or is about to get) the ball, the rest shift ball-side; nobody blocks the lane of the pass being
+// played or crowds another player. Fades out before a player receives. DRILL.fluid = { fixed:[…] } lists
+// players who stay put (corner players, coach, wall players).
+const PRESS = { reach:1.3, stay:1.35, shift:.07, cap:.7, lane:.85, body:1.25, vmax:2.4 };
+function fluidOffsets(tt, dt){
+  const F=DRILL.fluid, ph=PH[SC.idx], nx=PH[SC.idx+1], P=SC.P, fixed=F.fixed||[], b=SC.ball;
+  const on = ph && !ph.air && !ph.restart, h = P && P.r>=0 && tt<P.tKick-.05 ? P.p : SC.holder, H=figs[h];
+  const base=figs.map(f=>posAt(f.start, f.moves, tt));
+  const busy=i=>i===h || i===SC.holder || (P && (i===P.p&&tt<P.tKick+.5 || i===P.r)) || (nx && !nx.restart && i===nx.passer) || fixed.includes(i) || (PH[SC.idx].line && PH[SC.idx].line[i]) || DRILL.roles[i]==="gk" || DRILL.roles[i]==="coach";
+  const opp=figs.map((_,i)=>i).filter(i=>on && !busy(i) && DRILL.teams[i]!==DRILL.teams[h]);
+  const press=opp.slice().sort((x,y)=>dist(base[x],base[h])-dist(base[y],base[h]))[0];
+  figs.forEach((f,i)=>{
+    let tx=0, tz=0;
+    if(on && !busy(i)){
+      const p=base[i], to=[b[0]-p[0], b[1]-p[1]], D=Math.hypot(to[0],to[1])||1, isO=DRILL.teams[i]!==DRILL.teams[h];
+      let m = i===press ? clamp(dist(p,base[h])-PRESS.stay, 0, PRESS.reach) : Math.min(PRESS.cap, D*PRESS.shift)*(isO ? 1 : .5);
+      const q = i===press ? [base[h][0]-p[0], base[h][1]-p[1]] : to, n=Math.hypot(q[0],q[1])||1;
+      tx=q[0]/n*m; tz=q[1]/n*m;
+      if(P && P.r>=0 && tt<P.tArr){                                           // off the line of the pass
+        const A=tt<P.tKick ? P.A : b, e=[P.meet[0]-A[0], P.meet[1]-A[1]], L=Math.hypot(e[0],e[1])||1, w=[p[0]+tx-A[0], p[1]+tz-A[1]];
+        const al=(w[0]*e[0]+w[1]*e[1])/L, cr=(w[0]*e[1]-w[1]*e[0])/L;
+        if(al>-.3 && al<L+.3 && Math.abs(cr)<PRESS.lane){ const o0=((p[0]-A[0])*e[1]-(p[1]-A[1])*e[0])/L, s=o0<0?-1:1, k=s*PRESS.lane-cr; tx+=e[1]/L*k; tz-=e[0]/L*k; }
+      }
+    }
+    figs.forEach((g,j)=>{ if(j===i || busy(i)) return; const dx=base[i][0]+tx-g.x, dz=base[i][1]+tz-g.z, d=Math.hypot(dx,dz); if(d<PRESS.body && d>1e-3){ const k=(PRESS.body-d); tx+=dx/d*k; tz+=dz/d*k; } });
+    if(F.keep && !busy(i)){ const q=F.keep(i, [base[i][0]+tx, base[i][1]+tz], base[i]); tx=q[0]-base[i][0]; tz=q[1]-base[i][1]; }   // F.keep(i, spot): holds a player inside a zone
+    const w = busy(i) ? 7 : 4;                                                // critically damped, capped speed
+    f.ovx=(f.ovx||0)+(w*w*(tx-(f.ox||0))-2*w*(f.ovx||0))*dt; f.ovz=(f.ovz||0)+(w*w*(tz-(f.oz||0))-2*w*(f.ovz||0))*dt;
+    const v=Math.hypot(f.ovx,f.ovz); if(v>PRESS.vmax){ f.ovx*=PRESS.vmax/v; f.ovz*=PRESS.vmax/v; }
+    f.ox=(f.ox||0)+f.ovx*dt; f.oz=(f.oz||0)+f.ovz*dt;
+  });
+}
+
 // Plan a phase: every player's moves (start delays picked so nobody walks through the pass) and the pass.
 // carry (optional): the previous phase still playing out — { d: seconds into it, P: its pass,
 // starts: where everyone is now, moves: their unfinished moves re-timed to this phase }. Players
@@ -620,9 +673,9 @@ function planPhase(idx, carry){
   // ph.intercept: the receiver is a defender reading the pass — timed to step into the lane as the ball arrives
   if(P && ph.intercept){ const r=P.r, need=busy[r] + moveDur(dist(lastTo(r), to[r]), DRILL.roles[r], paceOf(ph, r)) - P.tArr; if(need>0) shiftP(need); }
   // (ph.inStride passes don't wait: they're aimed into the run while it is still going)
-  else if(P && P.r>=0 && !P.inc && !(ph.inStride && OV) && (carry ? (!restSpot(pv(idx)).ot || busy[P.r]>0) : busy[P.r]>0)){   // the receiver is set before the ball arrives
+  else if(P && P.r>=0 && !P.inc && !(ph.inStride && (OV || DRILL.fluid)) && (carry ? (!restSpot(pv(idx)).ot || busy[P.r]>0) : busy[P.r]>0)){   // the receiver is set before the ball arrives
     const r=P.r, dR=dist(lastTo(r), to[r]);
-    const need=busy[r] + (dR>.02 ? (chainV[r] ? chainDur(dR, r, ph, chainV[r]) : moveDur(dR, DRILL.roles[r])) : 0) + .35 - P.tArr;
+    const need=busy[r] + (dR>.02 ? (chainV[r] ? chainDur(dR, r, ph, chainV[r]) : moveDur(dR, DRILL.roles[r])) : 0) + (DRILL.fluid ? .05 : .35) - P.tArr;
     if(need>0) shiftP(need);
   }
   // the on-the-move pass: carry the ball along the run, strike it in stride, keep running after it
@@ -666,6 +719,15 @@ function planPhase(idx, carry){
       a=P.kickPos;
     }
     const v0=chainV[i];
+    // ph.line (opt-in): { player: { pts:[[x,y],…], v:[m/s at the start, at each point …], t0 } } — a run with sharp
+    // corners that keeps its speed (a take-on: drive, cut, burst). Ends at the last point, still moving if v says so
+    const LN = ph.line && ph.line[i];
+    if(LN){
+      let p=a, t=Math.max(busy[i], LN.t0||0);
+      LN.pts.forEach((q,k)=>{ const w=W(q), va = k ? LN.v[k] : v0||LN.v[0], vb=LN.v[k+1], dur=Math.max(.05, 2*dist(p,w)/Math.max(.4, va+vb));
+        moves[i].push({ from:p, to:w, t0:t, dur, hv:[va, vb], line:true }); p=w; t+=dur; });
+      end=Math.max(end, t); return;
+    }
     const d=dist(a,b);
     if(d<.02){ end=Math.max(end, moves[i].length && P ? P.tSet : 0); return; }
     const cv=curve(a, b, ph.via && ph.via[i]);
@@ -673,7 +735,7 @@ function planPhase(idx, carry){
                    : moveDur(cv ? cv.len : d, DRILL.roles[i], paceOf(ph, i));                             // ph.pace: a phase of sprints
     let base=0;
     if(P){
-      base = i===P.p ? P.tSet+K.END-.1                                        // after the follow-through
+      base = i===P.p ? P.tSet+(K.END-.1)/(P.ks||1)                                        // after the follow-through
            : i===P.r ? (ph.intercept ? Math.max(0, P.tArr-dur) : 0)           // gets set early (an interceptor: just in time)
            : def     ? P.tKick-.05+.09*kD                                     // defenders react to the strike
            :           Math.max(0, P.tKick-.35)+.07*(i%6);                    // move as the ball travels
@@ -681,7 +743,7 @@ function planPhase(idx, carry){
     const go = !!(ph.go && ph.go[i]!=null);                                   // ph.go: { playerIndex: start } — an anticipated run, timed
     base=Math.max(base, busy[i]);
     let best=null, bestC=-1;
-    if(go) best=ph.go[i];
+    if(go) best=DRILL.fluid ? Math.max(ph.go[i], busy[i]) : ph.go[i];
     else if(v0) best=0;
     else if(P && i!==P.r){
       const cands=[]; for(let k=0;k<=24;k++) cands.push(base+k*.1);
@@ -698,27 +760,36 @@ function planPhase(idx, carry){
   // DRILL.anticipate: the next receiver starts moving into their receiving spot as this pass is played,
   // so the following pass can go straight off the first touch (they are not left waiting for the run)
   const nx=PH[idx+1];
-  if(DRILL.anticipate && P && nx && nx.passer!==ph.passer){
+  // DRILL.fluid: nobody waits and nobody stands — the next receiver's run is timed to end as the next ball
+  // arrives, everyone else sets off for their next position while this ball is still travelling, runs that
+  // follow each other join without a stop, and the opponents close down / shift with the ball (fluidOffset)
+  const live = DRILL.fluid && P && P.r>=0 && nx && !nx.restart && !nx.air;
+  if((DRILL.anticipate || live && !nx.intercept && !(nx.line && nx.line[nx.passer]) && !(nx.go && nx.go[nx.passer]!=null)) && P && nx && nx.passer!==ph.passer){
     const r2=nx.passer, a=lastTo(r2), b=W(nx.pl[r2]), d=dist(a,b);
     if(d>.02){
-      const dur=moveDur(d, DRILL.roles[r2]), base=Math.max(moves[r2].reduce((e,m)=>Math.max(e, m.t0+m.dur), 0), P.tKick+.2);
+      const cv = live ? curve(a, b, nx.via && nx.via[r2]) : null, dur=moveDur(cv ? cv.len : d, DRILL.roles[r2], live ? paceOf(nx, r2) : undefined), own=moves[r2].reduce((e,m)=>Math.max(e, m.t0+m.dur), 0);
+      const L2=dist(P.rest, b), nextArr = live ? (P.ot ? P.tArr : P.tRest+.05+K.STRIKE/swing()) + Math.max(.5, L2/ballSpeed(L2)) : 0;
+      const base = live ? Math.max(own, nextArr-.05-dur, 0) : Math.max(own, P.tKick+.2);
       let best=base, bestC=-1;
       for(let k=0;k<=24;k++){
-        const t0=base+k*.1, c=minClear(r2, [...moves[r2], { from:a, to:b, t0, dur }]);
+        const t0=base+k*.1, c=minClear(r2, [...moves[r2], { from:a, to:b, t0, dur, c:cv&&cv.c }]);
         if(c>=CLR){ best=t0; break; }
         if(c>bestC){ bestC=c; best=t0; }
       }
-      moves[r2].push({ from:a, to:b, t0:best, dur, ant:true });
+      moves[r2].push({ from:a, to:b, t0:best, dur, c:cv&&cv.c, ant:true });
     }
   }
   // nx.early (flowing drills): players listed on the NEXT phase start that phase's runs during this one,
   // as this pass is struck (e.g. following a switch over to the other grid)
-  if(carry && nx && nx.early){
-    nx.early.forEach(i=>{
+  const early = nx && nx.early || (live ? from.map((_,i)=>i).filter(i=>i!==nx.passer && i!==P.r && !(nx.line && nx.line[i]) && !(nx.go && nx.go[i]!=null)) : null);
+  if((carry || live) && early){
+    early.forEach(i=>{
       const a=lastTo(i), b=W(nx.pl[i]), d=dist(a,b);
       if(d<.02) return;
       const cv=curve(a, b, nx.via && nx.via[i]);
-      const dur=moveDur(cv ? cv.len : d, DRILL.roles[i], paceOf(nx, i)), base=Math.max(moves[i].reduce((e,m)=>Math.max(e, m.t0+m.dur), 0), P ? (i===P.p ? P.tKick+.3 : P.tKick+.1) : 0);   // pass and move: the passer is off as the strike finishes
+      let dur=moveDur(cv ? cv.len : d, DRILL.roles[i], paceOf(nx, i)); const base=Math.max(moves[i].reduce((e,m)=>Math.max(e, m.t0+m.dur), 0), P ? (P.shot && (ph.save || DRILL.fluid) ? P.tArr+.1+.05*(i%5) : i===P.p ? P.tKick+.3 : P.tKick+.1) : 0);   // pass and move: the passer is off as the strike finishes
+      // DRILL.fluid: no hurry — the run lasts until the next ball is about to arrive, so nobody gets there and stands
+      if(live && !nx.early){ const r2=nx.passer, L2=dist(P.rest, W(nx.pl[r2])), tN=P.tRest+(P.ot ? 0 : .35)+Math.max(.5, L2/ballSpeed(L2)); dur=clamp(tN+.3-base, dur, dur*2); }
       let best=base, bestC=-1;
       for(let k=0;k<=24;k++){
         const t0=base+k*.1, c=minClear(i, [...moves[i], { from:a, to:b, t0, dur, c:cv&&cv.c }]);
@@ -728,6 +799,7 @@ function planPhase(idx, carry){
       moves[i].push({ from:a, to:b, t0:best, dur, c:cv&&cv.c, early:true });
     });
   }
+  if(DRILL.fluid) moves.forEach((mv,i)=>joinRuns(mv, starts[i]));
   // ph.inStride: the pass is played into the receiver's path — aimed at where the run will have taken
   // them when it gets there, just ahead of the feet, so they meet it at full stride (no stopping, no cushion)
   if(P && ph.inStride && P.r>=0){
@@ -736,7 +808,7 @@ function planPhase(idx, carry){
     for(let k=0;k<8;k++){
       const p=at(tA), q2=at(tA+.06), d=dist(p,q2), u = d>1e-3 ? [(q2[0]-p[0])/d, (q2[1]-p[1])/d] : unit([p[0]-P.A[0], p[1]-P.A[1]]);
       const m=[p[0]+u[0]*.3, p[1]+u[1]*.3], L=dist(P.A, m);
-      P.meet=m; P.rest=m.slice(); tA=P.tKick+Math.max(.4, L/ballSpeed(L));
+      P.meet=m; P.rest=m.slice(); tA=P.tKick+Math.max(.4, L/(ballSpeed(L)*(ph.weight||1)));   // ph.weight: a softer (<1) or firmer ball into the run
     }
     P.tArr=tA; P.tRest=tA; P.ot=true; P.inStride=true;
   }
@@ -875,13 +947,13 @@ function faceYaw(f, i, tt){
   return ang(b);
 }
 function snapFig(f, i){
-  f.vx=f.vz=0; f.moves=[]; f.start=[f.x,f.z];
+  f.vx=f.vz=0; f.moves=[]; f.start=[f.x,f.z]; if(DRILL.fluid) f.ox=f.oz=f.ovx=f.ovz=0;
   f.yaw=faceYaw(f, i, 99); f.headTurn=0;
   f.neck=.25; f.q=gaitQ(f, 0, 1, 0, 0, 0);
 }
 
 function updateFig(f, i, tt, t, dt){
-  const p=posAt(f.start, f.moves, tt), vx=(p[0]-f.x)/dt, vz=(p[1]-f.z)/dt;
+  const p0=posAt(f.start, f.moves, tt), p=f.ox!=null ? [p0[0]+f.ox, p0[1]+f.oz] : p0, vx=(p[0]-f.x)/dt, vz=(p[1]-f.z)/dt;
   f.x=p[0]; f.z=p[1];
   const k=Math.min(1, dt*12); f.vx=mix(f.vx, vx, k); f.vz=mix(f.vz, vz, k);
   const sp=Math.hypot(f.vx, f.vz);
@@ -923,7 +995,7 @@ function updateFig(f, i, tt, t, dt){
   }
   f.dive=null;
   if(P && P.shot && i===P.gk){                                            // the keeper dives for it
-    const u=tt-diveT(P);
+    let u=tt-diveT(P); if(PH[SC.idx].save && u>.5) u=.5+(u-.5)*1.8;            // ph.save: up quickly with the ball
     if(u>0 && u<2.2){
       if(!P.gkS) P.gkS=Math.sign(bodyOf([f.x,f.z], f.yaw, P.meet)[0])||1;    // side fixed at the strike
       q=mixQ(q, diveQ(u, P.gkS), sstep(0,.08,u)*(1-sstep(2.0,2.2,u)));
@@ -955,9 +1027,14 @@ function buildDrib(idx, plan){
   // goes from the foot at once (t 0) and the next contact is the last one, setting the next ball
   const one = PH[idx].touches===1 && PH[idx-1] && PH[idx-1].inStride;
   if(one){ T.length=0; T.push({ t:0, p:b0 }); }
-  let acc=0, q=pos(t0+.18), lastU=fwd(t0+.3)||[0,1];
-  for(let t=t0+.2; !one && t<t1-.35; t+=.02){
+  // DRILL.fluid: met at full stride — the ball never stops, it goes on with the run at once
+  const run = !one && DRILL.fluid && PH[idx-1] && PH[idx-1].inStride && dist(pos(0), pos(.06))>.12;
+  if(run){ T.length=0; T.push({ t:0, p:b0 }); }
+  let acc=0, q=pos(run ? 0 : t0+.18), lastU=fwd(t0+.3)||[0,1];
+  for(let t=t0+(run ? .02 : .2); !one && t<t1-.35; t+=.02){
     const p=pos(t); acc+=dist(p,q); q=p;
+    const cut=mv.find(m=>m.line && m!==mv[0] && t>=m.t0 && t-.02<m.t0);                       // ph.line: a touch right on the corner, out the new way
+    if(cut){ const u=unit([cut.to[0]-cut.from[0], cut.to[1]-cut.from[1]]); lastU=u; T.push({ t, p:[p[0]+u[0]*.32, p[1]+u[1]*.32] }); acc=0; continue; }
     if(acc>=1.5){ const u=fwd(t)||lastU; lastU=u; T.push({ t, p:[p[0]+u[0]*.32, p[1]+u[1]*.32] }); acc=0; }
   }
   // DRILL.setUp: when the ball is played next, the last touch sets it in the kicking spot, body open to the pass
@@ -976,7 +1053,7 @@ function dribAt(D, tt){
 }
 function scenePhase(idx, t, snap){
   const ph=PH[idx];
-  SC.centre=centreOf(idx);
+  SC.centre=centreOf(idx); SC.idx=idx;
   SC.look = ph.look || null;                                  // ph.look: the receiver's head as the ball comes ('down' | 'scan')
   SC.feint = ph.feint ? W(ph.feint) : null;                  // ph.feint: the body fakes a pass towards that point after the control
   if(snap || idx===0){
@@ -992,7 +1069,8 @@ function scenePhase(idx, t, snap){
     moves:  figs.map(f=>f.moves.filter(m=>m.t0+m.dur>d).map(m=>Object.assign({}, m, { t0:m.t0-d }))) } : null;
   if(!carry) SC.ev=[];
   const plan=planPhase(idx, carry);
-  figs.forEach((f,i)=>{ f.start=plan.starts[i]; f.moves=plan.moves[i]; const p=posAt(f.start, f.moves, 0); f.x=p[0]; f.z=p[1]; });
+  figs.forEach((f,i)=>{ f.start=plan.starts[i]; f.moves=plan.moves[i]; const p=posAt(f.start, f.moves, 0); f.x=p[0]+(f.ox||0); f.z=p[1]+(f.oz||0); });
+  if(DRILL.fluid && plan.P && !plan.P.inc && !plan.P.drib && dist(SC.ball, plan.P.A)>.03) plan.P.b0=SC.ball.slice();
   SC.prevP = carry ? SC.P : null; SC.prevD=d;
   SC.P=plan.P; SC.holder=ph.passer; SC.holdYaw=restSpot(idx).yawH; SC.rest=restSpot(idx).p;
   SC.drib = ph.dribble && !plan.P ? buildDrib(idx, plan) : null;
@@ -1007,20 +1085,22 @@ function scenePhase(idx, t, snap){
 function flowNext(idx, plan){
   if(!plan) return 0;
   if(!plan.P) return PH[idx].hold!=null ? PH[idx].hold : Math.min(plan.end, 2);   // ph.hold overrides
-  return restSpot(idx).ot && idx<PH.length-1 ? plan.P.tArr-OT_K : plan.P.tRest+.05;
+  if(DRILL.fluid && idx<PH.length-1 && PH[idx+1].onMove) return plan.P.tRest+.01;      // passed on the run next: the ball gets there first
+  return restSpot(idx).ot && idx<PH.length-1 ? plan.P.tArr-OT_K : plan.P.tRest+(DRILL.fluid ? .01 : .05);
 }
 function sceneUpdate(t, dt){
   const tt=t-SC.t0, P=SC.P;
   const nb = P ? ballAt(P, tt) : SC.drib ? dribAt(SC.drib, tt) : SC.rest, d=dist(nb, SC.ball);
   if(d>1e-4){ SC.rollDir=unit([nb[0]-SC.ball[0], nb[1]-SC.ball[1]]); SC.roll += d/BR; }
   SC.ball=nb.slice();
+  if(DRILL.fluid && dt>0) fluidOffsets(tt, Math.min(dt, .05));
   figs.forEach((f,i)=>updateFig(f, i, tt, t, dt));
   while(SC.ev.length && t>=SC.ev[0].at){ SC.ev.shift().fn(); }
 }
 // Players (with shadows) and the ball, into the depth-sorted item list
 function peopleItems(items, shadows){
   figs.forEach((f,i)=>{ figureItems(f, items); placeShadow(shadows[i], f.x, f.z, .36, f.lift); });
-  const b=[SC.ball[0], BR, SC.ball[1]], u=SC.rollDir, r=SC.roll;
+  const b=[SC.ball[0], SC.ballY||BR, SC.ball[1]], u=SC.rollDir, r=SC.roll;
   placeShadow(shadows[figs.length], b[0]+.04, b[2]+.04, .13, 0);
   const o=dotItem(b, .13, '#1b1b1b', .002), w=dotItem(b, .115, '#f4f4f4');
   if(o) items.push(o); if(w) items.push(w);
@@ -1063,8 +1143,9 @@ const cam = lookCam(CAM_AIR);
 // coach 12 off the bottom touchline with the balls. holder: who has the ball at the end of the phase
 // (a change of holder is a pass). Keepers shade across their goal towards the ball.
 const COACH = [24, 110];
-const BASE = { r:[[38,55],[60,58],[45,42],[20,50],[55,28]],
-               b:[[50,22],[28,38],[62,48],[28,65],[52,72]] };
+const BASE = { r:[[38,52],[63,72],[53,24],[20,30],[77,42]],
+               b:[[71,36],[49,30],[60,61],[13,42],[41,44]] };
+const SPRINT = 1.35, A = a=>a.map((v,k)=>[k,v]);                 // A: a whole team's spots at once
 const set = (arr, i, v)=>arr.map((p,k)=>k===i ? v : p);
 let cR=BASE.r, cB=BASE.b;
 const RED_ATT  = [...Array(5).fill('att'), ...Array(5).fill('def'), 'gk', 'gk', 'coach'];
@@ -1079,41 +1160,52 @@ const step = (o, mv={})=>{
 const PH = [
 step({ label:"Set Up", air:true, holder:12, roles:RED_ATT,
   desc:"5v5. Red scores horizontally into the big left/right goals (with GKs). White scores vertically into the small top/bottom goals. No defenders can stand in the boxes in front of the small goals. Red starts with the ball." }),
-step({ label:"Coach Plays Into Red 1", holder:0, inStride:true, via:{ 0:[41,49] }, roles:RED_ATT,
-  desc:"R1 checks away, then comes short towards the coach to get free — and the coach plays it in." },
-  { r:[[0,[35,61]]] }),
+// Red 1 feints away from White 5, then comes short to the coach
+step({ label:"Coach Plays Into Red 1", holder:0, inStride:true, roles:RED_ATT,
+  line:{ 0:{ pts:[[41,47],[33.5,63]], v:[1.2,1.4,3.4] }, 9:{ pts:[[44,41],[39,54.5]], v:[1,.9,2.6] } },
+  desc:"Red 1 feints away from the marker, then comes short to the coach to receive." },
+  { r:A([[33.5,63],[62,76],[53,25],[18,33],[76,46]]), b:A([[70,40],[50,32],[61,65],[12.5,43],[38.5,55]]) }),
 // ── Red: three passes across the pitch, then the finish in the big left goal ──
-step({ label:"Red Passes Right", holder:1, inStride:true, onMove:[37,60], roles:RED_ATT,
-  desc:"R1 plays to R2 on the right. White 3 is nearest and jumps to press the new receiver in the same beat." },
-  { r:[[0,[40,58]],[1,[60,62]]], b:[[2,[64,60]]] }),
-step({ label:"Red Switches Middle", holder:2, inStride:true, onMove:[59,61], via:{ 5:[57,21] }, roles:RED_ATT,
-  desc:"R2 passes inside to R3. White 2 is nearest and steps across to press the receiver." },
-  { r:[[1,[57,60]],[2,[46,45]]], b:[[1,[41,35]],[0,[60,26]]] }),
-step({ label:"Red Switches Left", holder:3, inStride:true, onMove:[45,44], roles:RED_ATT,
-  desc:"R3 plays wide to R4, the furthest left. White 4 is nearest and jumps out of the back to press." },
-  { r:[[2,[43,46]],[3,[19,47]]], b:[[1,[44,40]],[3,[17,57]]] }),
-step({ label:"Red Scores!", holder:3, onMove:[17,46], shot:[-0.9, 41.8], goal:'red', roles:RED_ATT,
-  desc:"R4 finishes horizontally — past the GK into the big left goal." },
-  { r:[[3,[15,46]]], b:[[3,[17,53]]] }),
+step({ label:"Red Passes Right", holder:1, inStride:true, onMove:[36,63], roles:RED_ATT,
+  line:{ 1:{ pts:[[63.5,72.5],[58.5,78]], v:[1,1.4,2.6] } },
+  desc:"Red 1 plays to Red 2 on the right. White 3 presses straight away and White 5 tracks Red 1's run." },
+  { r:A([[42,56],[58.5,78],[52,29],[17,32],[74,50]]), b:A([[68,44],[48.5,36],[61.5,68],[12.5,43],[46.5,48]]) }),
+step({ label:"Red Switches Middle", holder:2, inStride:true, onMove:[56.5,77], roles:RED_ATT,
+  line:{ 2:{ pts:[[47,44]], v:[1.6,3.4] } },
+  desc:"Red 3 comes off White 2 into the middle to receive from Red 2." },
+  { r:A([[37,68],[58,82],[47,44],[20,31],[70,48]]), b:A([[65,42],[45,35],[60.5,72],[13,42],[37,59]]) }),
+// Red 4 feints inside, then pulls wide off White 4 for the ball
+step({ label:"Red Switches Left", holder:3, inStride:true, onMove:[45.5,45], roles:RED_ATT,
+  line:{ 3:{ pts:[[22,36.5],[17,53]], v:[1.2,1.4,3.8] }, 8:{ pts:[[15.5,39.5],[11.8,47]], v:[1,.9,2.8] } },
+  desc:"Red 4 feints inside, then pulls away from White 4 to receive on the left." },
+  { r:A([[30,72],[56,76],[40,40],[17,53],[64,40]]), b:A([[60,35],[41,47],[52,66],[11.8,47],[29,61]]) }),
+step({ label:"Red Scores!", holder:3, onMove:[15,54], shot:[-0.9, 41.8], goal:'red', roles:RED_ATT,
+  desc:"Red 4 finishes on the run, past the keeper into the big left goal." },
+  { r:[[3,[13.6,54.5]],[2,[30,40]]], b:[[3,[10.8,48.5]],[1,[31,46]]] }),
 // ── New ball: the coach serves White straight away ──
 step({ label:"New Ball — Coach", holder:12, air:true, restart:true, netBall:true, hold:1.6, roles:WHITE_ATT,
   desc:"Ball in the net. The coach has the next ball straight away — now White attack." }),
-step({ label:"Coach Plays Into White", holder:8, inStride:true, go:{ 1:0, 2:.25 }, via:{ 1:[58,74] }, roles:WHITE_ATT,
-  desc:"Coach serves a new ball to White 4 in the bottom-left. R2 is closest, so R2 drops to cover the small bottom goal, and R3 fills in for R2." },
-  { b:[[3,[20,73]],[1,[40,38]],[2,[66,57]]], r:[[1,[50,81]],[2,[57,72]],[3,[30,50]],[0,[38,65]]] }),
+step({ label:"Coach Plays Into White", holder:8, inStride:true, roles:WHITE_ATT,
+  line:{ 8:{ pts:[[11.2,58],[19.5,72]], v:[1.4,2.8,3.6] } },
+  desc:"The coach serves White 4. Red get goal side: Red 1 closes White 4 and Red 2 drops to cover the small bottom goal." },
+  { b:A([[60,30],[36,38],[60,56],[19.5,72],[37,54]]), r:A([[27,69],[58,70],[41,48],[24,45],[57,38]]) }),
 // ── White: switch right, beat the press, play up, finish in the small top goal ──
-step({ label:"White Switches Right", holder:7, inStride:true, onMove:[22,72], go:{ 4:.55 }, pace:{ 4:1.3 }, roles:WHITE_ATT,
-  desc:"White 4 swings the ball across to White 3, White's furthest player on the right." },
-  { b:[[3,[26,74]],[2,[68,57]]], r:[[4,[59,40]],[0,[44,60]],[2,[60,67]],[3,[40,45]]] }),
-step({ label:"Red Presses High", holder:7, dribble:true, hold:1.15, pace:{ 4:1.3 }, roles:WHITE_ATT,
-  desc:"R5 — Red's highest player — sprints down to press White 3 on the ball." },
-  { b:[[2,[72,63]],[0,[57,26]]], r:[[4,[67,58]],[0,[47,56]],[3,[50,36]]] }),
-step({ label:"White Plays Up", holder:5, inStride:true, roles:WHITE_ATT,
-  desc:"White 3 finds White 1, the highest White player at the top of the box." },
-  { b:[[0,[60,19]],[2,[75,58]]], r:[[4,[69,61]],[3,[54,28]]] }),
-step({ label:"White Scores!", holder:5, onMove:[58,15], shot:[52.2, -1.2], goal:'white', noGk:true, roles:WHITE_ATT,
-  desc:"White 1 finishes vertically — into the small goal at the top." },
-  { b:[[0,[57,12]]], r:[[3,[55,20]]] })
+step({ label:"White Switches Right", holder:7, inStride:true, onMove:[23,72], roles:WHITE_ATT, pace:{ 1:1.1 },
+  line:{ 7:{ pts:[[64,51.5],[69.5,63]], v:[1,1.5,3.2] } },
+  desc:"White 4 swings the ball across to White 3, who pulls away from Red 2 to receive." },
+  { b:A([[62,33],[40,34],[69.5,63],[28,76],[42,50]]), r:A([[32,66],[60.5,75],[43,42],[34,54],[59,38]]) }),
+// White 3 drives at Red 2, who has to hold the ground in front of the small goal
+step({ label:"Red Presses High", holder:7, dribble:true, hold:.95, roles:WHITE_ATT, pace:{ 4:1.2 },
+  desc:"White 3 drives inside. Red 2 presses the ball and Red 5 stays tight to White 1." },
+  { b:A([[64,34],[43,30],[70,51],[34,72],[47,47]]), r:A([[38,62],[65,61],[46,37],[40,50],[61.5,27.5]]) }),
+// White 1 feints towards the ball, then darts in behind Red 5
+step({ label:"White Plays Up", holder:5, inStride:true, onMove:[70,49], roles:WHITE_ATT,
+  line:{ 5:{ pts:[[64.3,36.8],[56,20]], v:[1.8,2.2,4.6] }, 4:{ pts:[[66,30.5],[60.5,21.5]], v:[2.2,1.6,4.0] } },
+  desc:"White 1 feints towards the ball, then darts in behind Red 5 to receive." },
+  { b:A([[56,20],[45,24],[70,44],[40,68],[52,42]]), r:A([[43,56],[67,49],[43,31],[45,45],[60.5,21.5]]) }),
+step({ label:"White Scores!", holder:5, onMove:[55.4,18], shot:[48.2, -1.2], goal:'white', noGk:true, roles:WHITE_ATT,
+  desc:"White 1 finishes first time into the small goal at the top." },
+  { b:[[0,[54.8,16.5]]], r:[[4,[59.2,18.6]]] })
 ];
 // the restart: everyone holds where the previous step ended (no reset) — only the ball is new
 { const k=PH.findIndex(p=>p.restart); const q=PH[k-1]; Object.assign(PH[k], { r:q.r, b:q.b, pl:q.pl.slice(0,10).concat(keepers(q.pl, 12), [COACH]) }); }
@@ -1123,6 +1215,8 @@ step({ label:"White Scores!", holder:5, onMove:[58,15], shot:[52.2, -1.2], goal:
 const DRILL = { teams:[...Array(5).fill('red'), ...Array(5).fill('white'), '#ff8c1a', '#1c1c1c', '#8d939c'],
                 roles:RED_ATT.slice(),
                 oneTouch:true, flow:true, setUp:true, chain:true, rollOn:true, ballK:1.3,
+                // nobody stands and watches: the nearest presses, the rest shift with the ball; Red stay out of the small-goal boxes
+                fluid:{ fixed:[12], keep:(i,p,base)=>i<5 && Math.abs(p[1])<ZW/2+.3 && Math.abs(p[0])>HW-ZD-.3 ? base : p },
                 gk:[10,11], gkLate:true, gkPush:.35,
                 centre: idx=>{ const g=PH[idx].roles===WHITE_ATT ? [-HW, 0] : [0, -HL]; return g; } };
 /*@@END*/
@@ -1145,7 +1239,7 @@ lineD = function(a, b){
   if(A[2]<=NEAR) A=nearCut(A, B); else if(B[2]<=NEAR) B=nearCut(B, A);
   return 'M'+scr(A)+'L'+scr(B);
 };
-const TAGS = ['1','2','3','4','5','1','2','3','4','5','GK','GK','C'];
+const TAGS = [];                                                    // no player numbers
 const pool = makePool('pool', 900);
 const shadows = makeShadows('shadows', figs.length+1);
 const tagEls = TAGS.map(tx=>{ const el=document.createElementNS(SVGNS,'text'); el.textContent=tx; document.getElementById('tags').appendChild(el); return el; });
@@ -1284,7 +1378,7 @@ function sayText(s){
 const TALK = [
   { tab:'Time & Recovery', text:"Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with one minute recovery.",
     say:"Compass. Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with one minute recovery." },
-  { tab:'Objective', text:"Develop body and ball control and management of spaces." },
+  { tab:'Objective', text:"Develop management of space and relevant session topic." },
   { tab:'Organisation', text:"35 × 55 to 45 × 65 yard field. 3v3 to 5v5 with four goals, one on each side of the field. One team scores left and right, in the big goals with goalkeepers. The other team scores top and bottom, in the small goals. No defenders are allowed in the boxes in front of the small goals. You can also set up with four mini goals, target players or end zones." },
   { tab:'Progressions', text:"Swap the teams' directions. Set a minimum or maximum number of touches. Every player touches the ball before a goal." }
 ];
